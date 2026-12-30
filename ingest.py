@@ -5,6 +5,8 @@ import voyageai
 import json
 import sqlite3
 
+load_dotenv()
+vo = voyageai.Client()
 
 
 
@@ -34,7 +36,7 @@ def chunk_text(text):
 
     return chunks
 
-def store_chunks(pairs):
+def store_chunks(records):
     conn = sqlite3.connect("index.db")
 
     conn.execute(""" 
@@ -50,18 +52,24 @@ def store_chunks(pairs):
     conn.execute("DELETE FROM chunks")
 
     # insert new rows
-    for name, chunk in pairs:
+    for name, chunk, embedding in records:
         conn.execute(
             "INSERT INTO chunks (doc_name, chunk_text, embedding) VALUES (?,?,?)",
-            (name, chunk, "")
+            (name, chunk, json.dumps(embedding))
         )
 
     #commit and close
     conn.commit()
     conn.close()
 
+def embedd(chunks, input_type):
+
+    result = vo.embed(chunks, model="voyage-4-large", input_type=input_type)
+    return result.embeddings
+
 
 def main():
+
     # read files
     corpus_chunks = []
     corpus_folder = Path("corpus")
@@ -74,9 +82,21 @@ def main():
         chunks = chunk_text(doc_text)
         for chunk in chunks:
             corpus_chunks.append( (corpus_file.name, chunk) )
-        print(f"{corpus_file.name}: {len(chunks)} chunks")
+
+
+    #create embeddings
+
+    texts = [chunk for name, chunk in corpus_chunks]
+    embeddings = embedd(texts, "document")
+
+    records = []
+    for (name, chunk), embedding in zip(corpus_chunks, embeddings):
+        records.append( (name, chunk, embedding) )
+        print(f"{name}: chunk of {len(chunk)} chars, embedding dim of {len(embedding)} ")
+
     # store them in a table in a sql db
-    store_chunks(corpus_chunks)
+    store_chunks(records)
+
 
 
 # needed to prevent main from running again when importing this file in other files for functions
